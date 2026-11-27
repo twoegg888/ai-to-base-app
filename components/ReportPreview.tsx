@@ -4,24 +4,21 @@ import { ArrowLeft, Award, CheckCircle2, User, Sparkles, Share2, Zap, TrendingUp
 import { Button } from './ui/button';
 import { Progress } from './ui/progress';
 import { Card } from './ui/card';
+import type { buildReportData } from '../utils/reportData';
 
 interface ReportPreviewProps {
   onBack: () => void;
+  report?: ReturnType<typeof buildReportData>;
 }
 
-export function ReportPreview({ onBack }: ReportPreviewProps) {
-  const [progressValues, setProgressValues] = useState<number[]>([0, 0, 0, 0, 0]);
-
-  // 프로그레스 바 애니메이션
+export function ReportPreview({ onBack, report }: ReportPreviewProps) {
+  const [showProgress, setShowProgress] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setProgressValues([32.4, 23.6, 19.0, 14.6, 10.4]);
-    }, 500);
+    const timer = setTimeout(() => setShowProgress(true), 500);
     return () => clearTimeout(timer);
   }, []);
 
-  // 더 자연스럽지만 시각적으로 풍부한 데이터
-  const reportData = {
+  const sampleReport = {
     user: {
       name: "마무리",
       skinType: "자극 민감 타입"
@@ -41,7 +38,7 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
     skinAnalysis: "자극에 민감하고 수분이 부족한 피부 타입으로 분석되었습니다",
     ingredientDescriptions: [
       "센텔라 아시아티카 추출물 • 예민한 피부를 달래주는 자연의 진정제로, 염증을 빠르게 완화시킵니다",
-      "히알루론산 나트륨 • 자체 무게의 1000배 수분을 보유할 수 있는 강력한 보습 성분입니다", 
+      "히알루론산 나트륨 • 자체 무게의 1000배 수분을 보유할 수 있는 강력한 보습 성분입니다",
       "알로에 베라잎추출물 • 시원한 쿨링감과 함께 피부를 부드럽게 진정시키는 자연 성분입니다",
       "판테놀(프로비타민B5) • 피부 장벽을 강화하고 수분 손실을 방지하는 필수 비타민입니다",
       "베타글루칸 • 면역력을 높이고 외부 자극으로부터 피부를 보호하는 천연 방어막입니다"
@@ -84,6 +81,8 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
     }
   };
 
+  const reportData = report ?? sampleReport;
+
   return (
     <div className="h-screen bg-slate-50 overflow-auto">
       {/* 헤더 */}
@@ -92,12 +91,12 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
           <Button variant="ghost" size="sm" onClick={onBack} className="p-2 h-auto text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full">
             <ArrowLeft className="size-5" />
           </Button>
-          
+
           <div className="flex items-center gap-2">
             <Award className="size-4 text-[#102A71]" />
             <span className="text-sm font-semibold text-slate-900">맞춤 분석 리포트</span>
           </div>
-          
+
           <Button variant="ghost" size="sm" className="p-2 h-auto text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full">
             <Share2 className="size-5" />
           </Button>
@@ -117,13 +116,13 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
               <Sparkles className="size-4 text-[#102A71]" />
               <span className="text-sm text-[#102A71] font-medium">피부 타입 분석 완료</span>
             </div>
-            
+
             <h1 className="text-xl leading-relaxed mb-6 text-slate-800">
               <span className="text-[#102A71] font-semibold">{reportData.user.name}</span>님은<br/>
               <span className="text-[#102A71] font-bold text-2xl">'{reportData.user.skinType}'</span><br/>
               <span className="text-slate-600">입니다</span>
             </h1>
-            
+
             <p className="text-sm text-slate-600 leading-relaxed">{reportData.personalMessage}</p>
           </div>
         </motion.div>
@@ -139,7 +138,7 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
             <PieChart className="size-5 text-[#102A71]" />
             맞춤 화장품 레시피
           </h2>
-          
+
           <Card className="bg-white rounded-3xl p-6 shadow-xl shadow-slate-200/60 border border-slate-100">
             {/* 헤더 */}
             <div className="flex items-center gap-4 mb-6">
@@ -148,10 +147,9 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
               </div>
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">{reportData.recipe.name}</h3>
-                <p className="text-sm text-slate-600 font-medium">총 함량: {reportData.recipe.totalAmount}</p>
               </div>
             </div>
-            
+
             {/* 성분별 시각화 */}
             <div className="space-y-4 mb-6">
               {reportData.recipe.ingredients.map((ingredient, index) => (
@@ -171,14 +169,14 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
                       </span>
                     </div>
                   </div>
-                  <Progress 
-                    value={progressValues[index]} 
+                  <Progress
+                    value={showProgress ? ingredient.percentage : 0}
                     className="h-2"
                   />
                 </motion.div>
               ))}
             </div>
-            
+
             {/* 원료 표 */}
             <div className="overflow-hidden rounded-2xl border border-slate-200">
               <table className="w-full">
@@ -191,8 +189,8 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
                 </thead>
                 <tbody>
                   {reportData.recipe.ingredients.map((ingredient, index) => (
-                    <motion.tr 
-                      key={index} 
+                    <motion.tr
+                      key={index}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{ delay: 0.2 + (0.05 * index) }}
@@ -228,11 +226,11 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
             <CheckCircle2 className="size-5 text-[#102A71]" />
             성분 상세 안내
           </h2>
-          
+
           <Card className="bg-white rounded-3xl p-6 shadow-lg shadow-slate-200/50 border border-slate-100">
             <div className="space-y-4">
               {reportData.ingredientDescriptions.map((description, index) => (
-                <motion.div 
+                <motion.div
                   key={index}
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
@@ -249,6 +247,20 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
           </Card>
         </motion.section>
 
+        {report && (
+          <motion.section initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
+            <h2 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
+              <Zap className="size-5 text-[#102A71]" />
+              제조 방법
+            </h2>
+            <Card className="bg-white rounded-3xl p-6 shadow-lg shadow-slate-200/50 border border-slate-100">
+              <ol className="space-y-4 list-decimal pl-5">
+                {report.mixingInstructions.map((step, index) => <li key={index}>{step}</li>)}
+              </ol>
+            </Card>
+          </motion.section>
+        )}
+        {!report && <>
         {/* 3. 사용법 및 팁 */}
         <motion.section
           initial={{ opacity: 0, y: 20 }}
@@ -260,7 +272,7 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
             <Zap className="size-5 text-[#102A71]" />
             사용법 & 꿀팁
           </h2>
-          
+
           <Card className="bg-white rounded-3xl p-6 shadow-lg shadow-slate-200/50 border border-slate-100">
             <div className="grid gap-4 mb-6">
               <div className="bg-[#102A71]/5 rounded-2xl p-4 border border-[#102A71]/20 shadow-sm">
@@ -268,27 +280,27 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
                   <span className="w-2 h-2 bg-[#102A71] rounded-full shadow-sm"></span>
                   사용 빈도
                 </h4>
-                <p className="text-slate-700 text-sm font-medium">{reportData.usage.frequency}</p>
+                <p className="text-slate-700 text-sm font-medium">{sampleReport.usage.frequency}</p>
               </div>
               <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                 <h4 className="font-semibold text-slate-900 mb-2 flex items-center gap-2">
                   <span className="w-2 h-2 bg-slate-500 rounded-full shadow-sm"></span>
                   사용량
                 </h4>
-                <p className="text-slate-700 text-sm font-medium">{reportData.usage.amount}</p>
+                <p className="text-slate-700 text-sm font-medium">{sampleReport.usage.amount}</p>
               </div>
               <div className="bg-[#102A71]/5 rounded-2xl p-4 border border-[#102A71]/20 shadow-sm">
                 <h4 className="font-semibold text-slate-900 mb-2 flex items-center gap-2">
                   <span className="w-2 h-2 bg-[#102A71] rounded-full shadow-sm"></span>
                   사용 방법
                 </h4>
-                <p className="text-slate-700 text-sm font-medium">{reportData.usage.method}</p>
+                <p className="text-slate-700 text-sm font-medium">{sampleReport.usage.method}</p>
               </div>
             </div>
-            
+
             <div className="space-y-3">
               <h4 className="font-semibold text-slate-900 mb-3">전문가 꿀팁</h4>
-              {reportData.usage.tips.map((tip, index) => (
+              {sampleReport.usage.tips.map((tip, index) => (
                 <motion.div
                   key={index}
                   initial={{ opacity: 0, x: -10 }}
@@ -314,43 +326,43 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
             <TrendingUp className="size-5 text-[#102A71]" />
             기대 효과
           </h2>
-          
+
           <Card className="bg-white rounded-3xl p-6 shadow-lg shadow-slate-200/50 border border-slate-100 relative overflow-hidden">
             {/* 배경 데코레이션 */}
             <div className="absolute top-0 right-0 w-24 h-24 bg-[#102A71]/10 rounded-full transform translate-x-12 -translate-y-12"></div>
-            
+
             <div className="relative">
               <div className="flex items-start gap-4 mb-6">
                 <div className="w-12 h-12 bg-[#102A71] rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#102A71]/20">
                   <User className="size-6 text-white" />
                 </div>
                 <div className="flex-1">
-                  <p className="text-slate-700 text-sm leading-relaxed italic font-medium bg-slate-50 p-3 rounded-xl">"{reportData.review.title}"</p>
+                  <p className="text-slate-700 text-sm leading-relaxed italic font-medium bg-slate-50 p-3 rounded-xl">"{sampleReport.review.title}"</p>
                 </div>
               </div>
-              
+
               {/* 효과 지표 */}
               <div className="grid grid-cols-2 gap-4 mb-6">
                 <div className="bg-[#102A71]/5 rounded-2xl p-4 border border-[#102A71]/20 shadow-sm">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm font-medium text-slate-900">효과성</span>
-                    <span className="text-[#102A71] font-bold bg-white px-2 py-1 rounded-lg shadow-sm">{reportData.review.effectiveness}%</span>
+                    <span className="text-[#102A71] font-bold bg-white px-2 py-1 rounded-lg shadow-sm">{sampleReport.review.effectiveness}%</span>
                   </div>
-                  <Progress value={reportData.review.effectiveness} className="h-2" />
+                  <Progress value={sampleReport.review.effectiveness} className="h-2" />
                 </div>
                 <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm font-medium text-slate-900">만족도</span>
-                    <span className="text-slate-600 font-bold bg-slate-50 px-2 py-1 rounded-lg shadow-sm">{reportData.review.satisfaction}%</span>
+                    <span className="text-slate-600 font-bold bg-slate-50 px-2 py-1 rounded-lg shadow-sm">{sampleReport.review.satisfaction}%</span>
                   </div>
-                  <Progress value={reportData.review.satisfaction} className="h-2" />
+                  <Progress value={sampleReport.review.satisfaction} className="h-2" />
                 </div>
               </div>
-              
+
               <div className="bg-slate-50 rounded-2xl p-5">
                 <div className="space-y-3">
-                  {reportData.review.benefits.map((benefit, index) => (
-                    <motion.div 
+                  {sampleReport.review.benefits.map((benefit, index) => (
+                    <motion.div
                       key={index}
                       initial={{ opacity: 0, x: -20 }}
                       animate={{ opacity: 1, x: 0 }}
@@ -369,6 +381,8 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
           </Card>
         </motion.section>
 
+        </>}
+
         {/* 5. 보관 안내 */}
         <motion.section
           initial={{ opacity: 0, y: 20 }}
@@ -377,7 +391,7 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
           className="mb-8"
         >
           <h2 className="text-lg font-semibold text-slate-900 mb-4">보관 가이드</h2>
-          
+
           <Card className="bg-white rounded-3xl p-6 shadow-lg shadow-slate-200/50 border border-slate-100">
             <div className="grid grid-cols-2 gap-4 mb-6">
               <div className="bg-slate-50 rounded-2xl p-4">
@@ -399,7 +413,7 @@ export function ReportPreview({ onBack }: ReportPreviewProps) {
                 <p className="text-slate-700 text-sm font-medium">{reportData.storage.location}</p>
               </div>
             </div>
-            
+
             <div className="space-y-3">
               <h4 className="font-semibold text-slate-900">⚠️ 주의사항</h4>
               {reportData.storage.cautions.map((caution, index) => (

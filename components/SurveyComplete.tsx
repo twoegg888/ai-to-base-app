@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { TypewriterText } from './TypewriterText';
 import { SurveyAnswers } from '../data/surveyQuestions';
 import { ReportPreview } from './ReportPreview';
-import { waitForAIRecommendation } from '../utils/supabase/survey';
+import { buildReportData } from '../utils/reportData';
+import { updateSurvey, waitForAIRecommendation } from '../utils/supabase/survey';
 
 interface SurveyCompleteProps {
   userName: string;
@@ -14,124 +14,68 @@ interface SurveyCompleteProps {
 
 export function SurveyComplete({ userName, answers, onRestart, surveyId }: SurveyCompleteProps) {
   const [showInitialMessage, setShowInitialMessage] = useState(true);
-  const [showProcessing, setShowProcessing] = useState(false);
-  const [aiResult, setAiResult] = useState<any>(null);
+  const [report, setReport] = useState<ReturnType<typeof buildReportData>>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [currentStep, setCurrentStep] = useState(0);
   const [loadingProgress, setLoadingProgress] = useState(0);
-
   const steps = [
-    { text: '설문 데이터를 분석하고 있어요', duration: 3000 },
-    { text: '피부 타입과 선호도를 검토하고 있어요', duration: 3500 },
-    { text: '맞춤형 레시피를 생성하고 있어요', duration: 4000 },
-    { text: '최적의 원료 조합을 계산하고 있어요', duration: 3500 },
-    { text: '거의 완성되었어요', duration: 2000 }
+    '설문 데이터를 분석하고 있어요',
+    '피부 타입과 선호도를 검토하고 있어요',
+    '맞춤 레시피를 찾고 있어요',
+    '회피 성분을 확인하고 있어요',
+    '거의 완성되었어요'
   ];
 
   useEffect(() => {
-    // 초기 완료 메시지 표시 (2초)
-    const timer1 = setTimeout(() => {
-      setShowInitialMessage(false);
-      setShowProcessing(true);
-      startProcessing();
-    }, 2000);
+    const controller = new AbortController();
+    const intro = setTimeout(() => setShowInitialMessage(false), 2000);
+    const started = Date.now();
+    const progress = setInterval(() => {
+      const elapsed = Date.now() - started;
+      setCurrentStep(Math.min(Math.floor(elapsed / 3500), 4));
+      setLoadingProgress(Math.min(elapsed / 200, 80));
+    }, 100);
 
-    return () => clearTimeout(timer1);
-  }, []);
-
-  const startProcessing = async () => {
-    let totalProgress = 0;
-    const progressPerStep = 80 / steps.length; // 80%까지는 단계별 진행
-
-    // 단계별 진행
-    for (let i = 0; i < steps.length; i++) {
-      setCurrentStep(i);
-      
-      // 프로그레스 바 증가
-      const targetProgress = (i + 1) * progressPerStep;
-      const startProgress = totalProgress;
-      const duration = steps[i].duration;
-      const increment = (targetProgress - startProgress) / (duration / 50);
-      
-      const progressInterval = setInterval(() => {
-        totalProgress += increment;
-        if (totalProgress >= targetProgress) {
-          totalProgress = targetProgress;
-          clearInterval(progressInterval);
+    async function load() {
+      try {
+        if (!surveyId) throw new Error('설문 ID를 찾을 수 없습니다.');
+        if (attempt > 0) {
+          const retry = await updateSurvey(surveyId, { answers: JSON.stringify(answers) }, controller.signal);
+          if (!retry.success) throw new Error(retry.error || '추천을 다시 요청하지 못했습니다.');
         }
-        setLoadingProgress(Math.min(totalProgress, 80));
-      }, 50);
-
-      await new Promise(resolve => setTimeout(resolve, duration));
-      clearInterval(progressInterval);
-    }
-
-    // 실제 AI 결과 대기
-    try {
-      if (surveyId) {
-        const result = await waitForAIRecommendation(surveyId, 15);
-        
-        // 마지막 20% 진행
-        setLoadingProgress(100);
-        
-        if (result.success && result.data?.recommendation) {
-          try {
-            // JSON 형식인지 먼저 확인
-            let recommendation;
-            const rawData = result.data.recommendation;
-            
-            if (typeof rawData === 'string' && rawData.trim().startsWith('{')) {
-              // JSON 형식으로 파싱 시도
-              recommendation = JSON.parse(rawData);
-            } else if (typeof rawData === 'string') {
-              // 마크다운 형식일 경우 텍스트 그대로 처리
-              console.log('📝 마크다운 형식의 AI 결과 감지:', rawData.substring(0, 100) + '...');
-              recommendation = {
-                isMarkdown: true,
-                content: rawData,
-                summary: '맞춤형 화장품 레시피가 생성되었습니다.'
-              };
-            } else {
-              // 이미 객체 형태인 경우
-              recommendation = rawData;
-            }
-            
-            setAiResult(recommendation);
-          } catch (parseError) {
-            console.error('AI 추천 데이터 파싱 오류:', parseError);
-            console.log('문제가 된 데이터:', result.data.recommendation);
-            
-            // 파싱 실패 시에도 원본 텍스트로 처리
-            setAiResult({
-              isMarkdown: true,
-              content: result.data.recommendation,
-              summary: '레시피가 생성되었지만 형식 처리 중 문제가 발생했습니다.',
-              error: false // 에러가 아닌 대안 처리
-            });
-          }
-        } else {
-          setAiResult({
-            error: true,
-            message: '레시피 생성에 실패했습니다. 다시 시도해주세요.'
-          });
+        const result = await waitForAIRecommendation(surveyId, 24, controller.signal);
+        if (!result.success) throw new Error(result.error || '레시피를 불러오지 못했습니다.');
+        const data = buildReportData(result.data?.recommendation, userName, answers);
+        if (!controller.signal.aborted) setReport(data);
+      } catch (failure) {
+        if (!controller.signal.aborted) {
+          setError(failure instanceof Error ? failure.message : '레시피를 불러오지 못했습니다.');
         }
-      } else {
-        setAiResult({
-          error: true,
-          message: '설문 ID를 찾을 수 없습니다.'
-        });
+      } finally {
+        clearInterval(progress);
       }
-    } catch (error) {
-      console.error('AI 결과 대기 중 오류:', error);
-      setAiResult({
-        error: true,
-        message: '처리 중 오류가 발생했습니다.'
-      });
     }
-  };
-// AI 결과가 있으면 보고서 화면 표시
-if (aiResult) {
-  return <ReportPreview onBack={onRestart} />;
-}
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(intro);
+      clearInterval(progress);
+    };
+  }, [surveyId, userName, answers, attempt]);
+
+  if (report && !showInitialMessage) return <ReportPreview onBack={onRestart} report={report} />;
+  if (error && !showInitialMessage) {
+    return (
+      <div className="bg-white relative size-full flex flex-col items-center justify-center px-6">
+        <p role="alert" className="text-gray-900 mb-6">{error}</p>
+        <button className="text-[#102A71]" onClick={() => { setError(''); setAttempt(value => value + 1); }}>
+          다시 시도하기
+        </button>
+        <button className="text-gray-600 mt-4" onClick={onRestart}>설문 다시 시작하기</button>
+      </div>
+    );
+  }
 
   // 초기 완료 메시지 (토스 스타일)
   if (showInitialMessage) {
@@ -160,7 +104,7 @@ if (aiResult) {
               />
             </svg>
           </motion.div>
-          
+
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -169,7 +113,7 @@ if (aiResult) {
             <h2 className="text-xl text-gray-900 mb-3">
               설문이 완료되었어요
             </h2>
-            
+
             <p className="text-gray-600">
               {userName}님의 답변을 바탕으로<br />
               맞춤 레시피를 준비하고 있어요
@@ -197,7 +141,7 @@ if (aiResult) {
             className="w-full h-full border-2 border-gray-200 border-t-[#102A71] rounded-full"
           />
         </div>
-        
+
         {/* 현재 단계 메시지 */}
         <motion.h2
           key={currentStep}
@@ -206,22 +150,22 @@ if (aiResult) {
           transition={{ duration: 0.2 }}
           className="text-lg text-gray-900 mb-2"
         >
-          {steps[currentStep]?.text || '처리 중이에요'}
+          {steps[currentStep] || '처리 중이에요'}
         </motion.h2>
-        
+
         <p className="text-sm text-gray-500 mb-8">
           잠시만 기다려주세요
         </p>
 
         {/* 토스 스타일 심플 프로그레스 바 */}
         <div className="w-full bg-gray-100 rounded-full h-1 mb-3">
-          <motion.div 
+          <motion.div
             className="bg-[#102A71] h-1 rounded-full"
             style={{ width: `${loadingProgress}%` }}
             transition={{ duration: 0.2, ease: "easeOut" }}
           />
         </div>
-        
+
         {/* 프로그레스 퍼센트 */}
         <p className="text-xs text-gray-400">
           {Math.round(loadingProgress)}%

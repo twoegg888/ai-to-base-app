@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { StartScreen } from '../components/StartScreen';
@@ -16,22 +16,20 @@ import { Part6Intro } from '../components/Part6Intro';
 import { Part7Intro } from '../components/Part7Intro';
 import { SurveyFlow } from '../components/SurveyFlow';
 import { SurveyComplete } from '../components/SurveyComplete';
-import { SurveyDataViewer } from '../components/SurveyDataViewer';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ReportPreview } from '../components/ReportPreview';
-import { createSurvey, updateSurvey, waitForAIRecommendation } from '../utils/supabase/survey';
-import { updateDatabaseSchema } from '../utils/supabase/schema';
+import { createSurvey, updateSurvey } from '../utils/supabase/survey';
 import { SurveyAnswers } from '../data/surveyQuestions';
 
-type Screen = 'start' | 'intro' | 'guide' | 'userInfo' | 'result' | 
-             'part1' | 'part1Questions' | 
-             'part2' | 'part2Questions' | 
-             'part3' | 'part3Questions' | 
-             'part4' | 'part4Questions' | 
-             'part5' | 'part5Questions' | 
-             'part6' | 'part6Questions' | 
-             'part7' | 'part7Questions' | 
-             'surveyComplete' | 'dataViewer' | 'reportPreview';
+type Screen = 'start' | 'intro' | 'guide' | 'userInfo' | 'result' |
+             'part1' | 'part1Questions' |
+             'part2' | 'part2Questions' |
+             'part3' | 'part3Questions' |
+             'part4' | 'part4Questions' |
+             'part5' | 'part5Questions' |
+             'part6' | 'part6Questions' |
+             'part7' | 'part7Questions' |
+             'surveyComplete' | 'reportPreview';
 
 interface UserInfo {
   name: string;
@@ -45,21 +43,20 @@ interface SurveyData {
 
 export default function App() {
   console.log('🚀 App component loaded!');
-  const [currentScreen, setCurrentScreen] = useState<Screen>('start');
+  const [currentScreen, setCurrentScreen] = useState<Screen>(() =>
+    document.getElementById('root')?.dataset.connectionReview === 'true' ? 'userInfo' : 'start'
+  );
   const [userInfo, setUserInfo] = useState<UserInfo>({ name: '', age: '' });
-  const [surveyData, setSurveyData] = useState<SurveyData>({ 
+  const [surveyData, setSurveyData] = useState<SurveyData>({
     userInfo: { name: '', age: '' },
     answers: {}
   });
   const [surveyId, setSurveyId] = useState<string>('');
 
+  const submitting = useRef(false);
+
   const handleStart = () => {
     setCurrentScreen('intro');
-  };
-
-  // 관리자 모드: 더블클릭으로 데이터 뷰어 접근
-  const handleAdminAccess = () => {
-    setCurrentScreen('dataViewer');
   };
 
   // 보고서 미리 보기: 트리플클릭으로 접근
@@ -76,16 +73,16 @@ export default function App() {
   };
 
   const handleUserInfoSubmit = async (data: UserInfo) => {
+    if (submitting.current) return;
+    submitting.current = true;
     try {
-      console.log('사용자 정보 저장 중...', data);
-      
+
       // Supabase에 사용자 정보 저장
       const result = await createSurvey(data);
-      
+
       if (result.success && result.surveyId) {
         setUserInfo(data);
         setSurveyId(result.surveyId);
-        console.log('설문 생성 완료:', result.surveyId);
         setCurrentScreen('result');
       } else {
         console.error('설문 생성 실패:', result.error);
@@ -94,6 +91,8 @@ export default function App() {
     } catch (error) {
       console.error('사용자 정보 저장 중 오류:', error);
       alert('사용자 정보 저장 중 오류가 발생했습니다. 다시 시도해주세요.');
+    } finally {
+      submitting.current = false;
     }
   };
 
@@ -153,81 +152,37 @@ export default function App() {
   };
 
   const handleSurveyComplete = async (answers: SurveyAnswers) => {
+    if (submitting.current) return;
+    submitting.current = true;
     try {
-      console.log('설문 답변 저장 중...', answers);
-      
       if (!surveyId) {
-        console.error('Survey ID가 없습니다.');
         alert('설문 정보를 찾을 수 없습니다. 처음부터 다시 시작해주세요.');
         setCurrentScreen('start');
         return;
       }
-
-      // 설문 데이터 업데이트
-      const updatedSurveyData = { userInfo, answers };
-      setSurveyData(updatedSurveyData);
-
-      // Supabase에 설문 답변 저장 (모든 답변 포함)
-      const updateData: any = {
+      setSurveyData({ userInfo, answers });
+      const result = await updateSurvey(surveyId, {
         skinType: answers.skin_type || '',
         status: 'completed',
         answers: JSON.stringify(answers)
-      };
-
-      const result = await updateSurvey(surveyId, updateData);
-      
+      });
       if (result.success) {
-        console.log('✅ 설문 답변 저장 완료');
-        
-        // Make.com이 자동으로 변경 사항을 감지합니다
-        console.log('📊 설문 데이터 저장 완료:', {
-          id: surveyId,
-          name: userInfo.name,
-          age: parseInt(userInfo.age),
-          skin_type: answers.skin_type,
-          status: 'completed'
-        });
-        
-        // 설문 완료 화면으로 이동
         setCurrentScreen('surveyComplete');
-        
-        // Make.com이 Supabase row 변경을 감지하여 자동으로 AI 레시피 생성 시작
-        console.log('✅ 설문 완료! Make.com 시나리오가 자동으로 트리거됩니다.');
-        console.log('🤖 AI 레시피는 별도로 생성되며 앱에서는 더 이상 처리하지 않습니다.');
-        
       } else {
-        console.error('설문 답변 저장 실패:', result.error);
-        
-        // answers 컬럼 관련 오류인 경우 스키마 업데이트 시도
-        if (result.error?.includes('answers') || result.error?.includes('column')) {
-          console.log('🔧 Attempting to fix schema issue...');
-          const schemaResult = await updateDatabaseSchema();
-          
-          if (schemaResult.success) {
-            alert('데이터베이스 스키마가 업데이트되었습니다. 다시 시도해주세요.');
-            return;
-          } else {
-            alert(`스키마 오류가 발생했습니다.\n\n수동 수정이 필요합니다:\n1. Supabase Dashboard > SQL Editor로 이동\n2. 다음 SQL 실행:\nALTER TABLE ai_cosmetic_surveys ADD COLUMN IF NOT EXISTS answers JSONB;\n\n오류: ${result.error}`);
-            return;
-          }
-        }
-        
-        // 설문 완료 화면으로 이동 (저장 실패 시에도)
-        console.log('⚠️ 설문 답변 저장 실패했지만 화면은 진행합니다.');
-        setCurrentScreen('surveyComplete');
-        
-        alert(`오류가 발생했습니다: ${result.error}\n\n화면은 계속 진행되지만 데이터가 저장되지 않았을 수 있습니다.`);
+        alert(`답변을 저장하지 못했습니다. 다시 시도해주세요. ${result.error || ''}`);
       }
     } catch (error) {
       console.error('설문 답변 저장 중 오류:', error);
       alert('설문 답변 저장 중 오류가 발생했습니다. 다시 시도해주세요.');
+    } finally {
+      submitting.current = false;
     }
   };
 
   const handleSurveyRestart = () => {
-    // 설문 다시 시작 시 Part 1으로 바로 이동
+    setSurveyId('');
     setSurveyData({ userInfo, answers: {} });
-    setCurrentScreen('part1');
+    setCurrentScreen('userInfo');
   };
 
 
@@ -242,12 +197,11 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"
-            onDoubleClick={handleAdminAccess}
             onClick={(e) => {
               if (e.detail === 3) {
                 handleReportPreview();
@@ -264,8 +218,8 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"
@@ -280,8 +234,8 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"
@@ -296,8 +250,8 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"
@@ -312,8 +266,8 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"
@@ -348,9 +302,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${1}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={1}
               onComplete={handlePart1QuestionsComplete}
               onBack={() => setCurrentScreen('part1')}
@@ -382,9 +336,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${2}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={2}
               onComplete={handlePart2QuestionsComplete}
               onBack={() => setCurrentScreen('part2')}
@@ -416,9 +370,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${3}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={3}
               onComplete={handlePart3QuestionsComplete}
               onBack={() => setCurrentScreen('part3')}
@@ -450,9 +404,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${4}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={4}
               onComplete={handlePart4QuestionsComplete}
               onBack={() => setCurrentScreen('part4')}
@@ -484,9 +438,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${5}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={5}
               onComplete={handlePart5QuestionsComplete}
               onBack={() => setCurrentScreen('part5')}
@@ -518,9 +472,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${6}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={6}
               onComplete={handlePart6QuestionsComplete}
               onBack={() => setCurrentScreen('part6')}
@@ -552,9 +506,9 @@ export default function App() {
             transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="absolute inset-0"
           >
-            <SurveyFlow 
+            <SurveyFlow
               key={`survey-part-${7}`}
-              userName={userInfo.name} 
+              userName={userInfo.name}
               currentPart={7}
               onComplete={handlePart7QuestionsComplete}
               onBack={() => setCurrentScreen('part7')}
@@ -568,14 +522,14 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"
           >
-            <SurveyComplete 
-              userName={userInfo.name} 
+            <SurveyComplete
+              userName={userInfo.name}
               answers={surveyData.answers}
               onRestart={handleSurveyRestart}
               surveyId={surveyId}
@@ -583,21 +537,7 @@ export default function App() {
           </motion.div>
         )}
 
-        {currentScreen === 'dataViewer' && (
-          <motion.div
-            key="dataViewer"
-            initial={{ opacity: 0, y: 30, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
-              ease: [0.25, 0.46, 0.45, 0.94]
-            }}
-            className="absolute inset-0"
-          >
-            <SurveyDataViewer onBack={() => setCurrentScreen('start')} />
-          </motion.div>
-        )}
+
 
         {currentScreen === 'reportPreview' && (
           <motion.div
@@ -605,8 +545,8 @@ export default function App() {
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -30, scale: 1.04 }}
-            transition={{ 
-              duration: 0.6, 
+            transition={{
+              duration: 0.6,
               ease: [0.25, 0.46, 0.45, 0.94]
             }}
             className="absolute inset-0"

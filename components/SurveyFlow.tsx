@@ -1,14 +1,13 @@
-import { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QuestionCard } from './QuestionCard';
 
-import { 
-  surveyQuestions, 
+import {
+  surveyQuestions,
   surveyParts,
-  SurveyAnswers, 
-  getQuestionProgress, 
-  generateDynamicQuestions, 
-  QuestionData
+  SurveyAnswers,
+  conditionalQuestions,
+  generateDynamicQuestions
 } from '../data/surveyQuestions';
 
 interface SurveyFlowProps {
@@ -19,90 +18,49 @@ interface SurveyFlowProps {
 }
 
 export function SurveyFlow({ userName, currentPart, onComplete, onBack }: SurveyFlowProps) {
-  // currentPart가 지정된 경우 해당 Part의 질문들만 필터링
-  const getPartQuestions = (partNum?: number) => {
-    if (!partNum) return surveyQuestions; // 전체 설문
-    
-    const part = surveyParts.find(p => p.partNumber === partNum);
-    if (!part) {
-      console.error('❌ Part를 찾을 수 없음:', partNum);
-      return [];
-    }
-    
-    const questions = surveyQuestions.slice(part.startIndex, part.endIndex + 1);
-    return questions;
-  };
-
-  const partQuestions = useMemo(() => {
-    return getPartQuestions(currentPart);
-  }, [currentPart]);
-  
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<SurveyAnswers>({});
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const [dynamicQuestions, setDynamicQuestions] = useState<QuestionData[]>([]);
 
-  // currentPart 변경 시에만 동적 질문 업데이트
-  useEffect(() => {
-    setDynamicQuestions(partQuestions);
-    setCurrentQuestionIndex(0); // Part 변경 시 첫 번째 질문부터 시작
-  }, [currentPart]);
+  function getQuestions(currentAnswers: SurveyAnswers) {
+    const questions = generateDynamicQuestions(currentAnswers);
+    const part = surveyParts.find(item => item.partNumber === currentPart);
+    if (!part) return questions;
+    const baseIds = new Set(surveyQuestions.slice(part.startIndex, part.endIndex + 1).map(question => question.id));
+    for (const question of conditionalQuestions) {
+      if (baseIds.has(question.condition.questionId)) baseIds.add(question.id);
+    }
+    return questions.filter(question => baseIds.has(question.id));
+  }
 
+  const dynamicQuestions = getQuestions(answers);
   const currentQuestion = dynamicQuestions[currentQuestionIndex];
-  const progress = currentPart ? (currentQuestionIndex + 1) / dynamicQuestions.length * 100 : getQuestionProgress(currentQuestionIndex);
-  const isLastQuestion = currentQuestionIndex === dynamicQuestions.length - 1;
+  const progress = (currentQuestionIndex + 1) / dynamicQuestions.length * 100;
 
-  // DEBUG: 필요시에만 활성화
-  // console.log('🔍 SurveyFlow 상태:', {
-  //   currentPart, currentQuestionIndex, currentQuestionId: currentQuestion?.id
-  // });
-
-  // 답변이 변경될 때만 동적 질문 업데이트 (전체 설문용)
-  useEffect(() => {
-    if (!currentPart) {
-      // 전체 설문의 경우에만 동적 질문 생성
-      const newDynamicQuestions = generateDynamicQuestions(answers);
-      setDynamicQuestions(newDynamicQuestions);
-    }
-  }, [answers, currentPart]);
-
-  const handleAnswer = async (questionId: string, answer: string | string[]) => {
-    // 답변 저장
+  const handleAnswer = (questionId: string, answer: string | string[]) => {
+    if (isTransitioning) return;
     const newAnswers = { ...answers, [questionId]: answer };
-    setAnswers(newAnswers);
-
-    if (isLastQuestion) {
-      // 마지막 질문인 경우 해당 Part 완료
-      onComplete(newAnswers);
-    } else {
-      // 다음 질문으로 이동
-      setIsTransitioning(true);
-      
-      setTimeout(() => {
-        if (!currentPart) {
-          // 전체 설문의 경우에만 동적 질문 업데이트
-          const updatedQuestions = generateDynamicQuestions(newAnswers);
-          setDynamicQuestions(updatedQuestions);
-        }
-        
-        setCurrentQuestionIndex(currentQuestionIndex + 1);
-        setIsTransitioning(false);
-      }, 300);
+    const updatedQuestions = getQuestions(newAnswers);
+    const activeIds = new Set(updatedQuestions.map(question => question.id));
+    for (const key of Object.keys(newAnswers)) {
+      if (!activeIds.has(key)) delete newAnswers[key];
     }
+    setAnswers(newAnswers);
+    if (currentQuestionIndex === updatedQuestions.length - 1) {
+      onComplete(newAnswers);
+      return;
+    }
+    setIsTransitioning(true);
+    setTimeout(() => {
+      setCurrentQuestionIndex(currentQuestionIndex + 1);
+      setIsTransitioning(false);
+    }, 300);
   };
 
   const handlePrevious = () => {
     if (currentQuestionIndex > 0) {
       setIsTransitioning(true);
-      
-      // 이전 질문으로 돌아갈 때 해당 질문의 답변 제거
-      const previousQuestion = dynamicQuestions[currentQuestionIndex - 1];
-      if (previousQuestion) {
-        const newAnswers = { ...answers };
-        delete newAnswers[previousQuestion.id];
-        setAnswers(newAnswers);
-      }
-      
+
       setTimeout(() => {
         setCurrentQuestionIndex(currentQuestionIndex - 1);
         setIsTransitioning(false);
@@ -120,7 +78,7 @@ export function SurveyFlow({ userName, currentPart, onComplete, onBack }: Survey
       dynamicQuestions: dynamicQuestions,
       firstQuestionDetails: dynamicQuestions[0]
     });
-    
+
     return (
       <div className="bg-white relative size-full flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">

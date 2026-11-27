@@ -12,7 +12,9 @@ interface UserInfoFormProps {
 type Step = 'intro' | 'name' | 'age' | 'complete';
 
 export function UserInfoForm({ onSubmit, onBack }: UserInfoFormProps) {
-  const [currentStep, setCurrentStep] = useState<Step>('intro');
+  const [currentStep, setCurrentStep] = useState<Step>(() =>
+    document.getElementById('root')?.dataset.connectionReview === 'true' ? 'name' : 'intro'
+  );
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
   const [inputValue, setInputValue] = useState('');
@@ -32,12 +34,14 @@ export function UserInfoForm({ onSubmit, onBack }: UserInfoFormProps) {
     setCurrentStep('name');
   };
 
+  const isValidAge = (value: string) => /^\d+$/.test(value.trim()) && Number(value) >= 1 && Number(value) <= 120;
+
   const handleNext = () => {
     if (currentStep === 'name' && inputValue.trim()) {
       setName(inputValue.trim());
       setInputValue('');
       setCurrentStep('age');
-    } else if (currentStep === 'age' && inputValue.trim() && parseInt(inputValue) > 0) {
+    } else if (currentStep === 'age' && isValidAge(inputValue)) {
       setAge(inputValue.trim());
       setCurrentStep('complete');
     }
@@ -55,7 +59,7 @@ export function UserInfoForm({ onSubmit, onBack }: UserInfoFormProps) {
 
   const isCurrentStepValid = () => {
     if (currentStep === 'name') return inputValue.trim().length > 0;
-    if (currentStep === 'age') return inputValue.trim().length > 0 && parseInt(inputValue) > 0 && parseInt(inputValue) <= 120;
+    if (currentStep === 'age') return isValidAge(inputValue);
     return false;
   };
 
@@ -219,7 +223,7 @@ export function UserInfoForm({ onSubmit, onBack }: UserInfoFormProps) {
                   max="120"
                   inputMode="numeric"
                 />
-                {inputValue && (parseInt(inputValue) <= 0 || parseInt(inputValue) > 120) && (
+                {inputValue && !isValidAge(inputValue) && (
                   <motion.p
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
